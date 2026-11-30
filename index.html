@@ -163,21 +163,19 @@
 
             <div class="grid-2">
               <div>
-                <label for="leerlingSelect">Betrokken leerlingen</label>
-                <select id="leerlingSelect" multiple size="6"></select>
-                <div class="btn-row no-print">
-                  <button type="button" class="btn-secondary btn-small" id="addLeerling">Toevoegen</button>
+                <label for="leerlingPicker">Betrokken leerlingen</label>
+                <div id="leerlingPickerContainer"></div>
+                <div class="btn-row no-print" style="margin-top:0.75rem">
                   <button type="button" class="btn-ghost btn-small" id="clearLeerlingen">Alles wissen</button>
                 </div>
                 <div class="selected-tags" id="leerlingTags"></div>
-                <p class="hint">Ctrl/Cmd + klik voor meerdere, of gebruik Toevoegen.</p>
+                <p class="hint">Typ om te zoeken, klik om te selecteren.</p>
               </div>
 
               <div>
-                <label for="personeelSelect">Betrokken personeel</label>
-                <select id="personeelSelect" multiple size="6"></select>
-                <div class="btn-row no-print">
-                  <button type="button" class="btn-secondary btn-small" id="addPersoneel">Toevoegen</button>
+                <label for="personeelPicker">Betrokken personeel</label>
+                <div id="personeelPickerContainer"></div>
+                <div class="btn-row no-print" style="margin-top:0.75rem">
                   <button type="button" class="btn-ghost btn-small" id="clearPersoneel">Alles wissen</button>
                 </div>
                 <div class="selected-tags" id="personeelTags"></div>
@@ -697,9 +695,169 @@
       });
     }
 
+    function extractFirstName(fullName) {
+      const parts = String(fullName || '').trim().split(/\s+/);
+      return parts[0] || '';
+    }
+
+    function sortNamesByFirstName(names) {
+      return [...names].sort((a, b) => {
+        const firstA = extractFirstName(a);
+        const firstB = extractFirstName(b);
+        return firstA.localeCompare(firstB, 'nl', { sensitivity: 'base' });
+      });
+    }
+
+    function createSearchablePicker(container, names, selectedSet, renderTagsCallback) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'searchable-picker';
+      
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'searchable-picker-input';
+      input.placeholder = 'Typ om te zoeken...';
+      input.autocomplete = 'off';
+      
+      const dropdown = document.createElement('div');
+      dropdown.className = 'searchable-picker-dropdown';
+      
+      const sortedNames = sortNamesByFirstName(names);
+      let focusedIndex = -1;
+      
+      function normalizeText(text) {
+        return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      }
+      
+      function matchesSearch(name, query) {
+        if (!query) return true;
+        const normalizedName = normalizeText(name);
+        const normalizedQuery = normalizeText(query);
+        const firstName = extractFirstName(name);
+        const normalizedFirstName = normalizeText(firstName);
+        const lastName = name.substring(firstName.length).trim();
+        const normalizedLastName = normalizeText(lastName);
+        
+        return normalizedName.includes(normalizedQuery) ||
+               normalizedFirstName.includes(normalizedQuery) ||
+               normalizedLastName.includes(normalizedQuery);
+      }
+      
+      function renderOptions(query = '') {
+        dropdown.innerHTML = '';
+        const visibleOptions = [];
+        
+        sortedNames.forEach((naam, index) => {
+          if (!matchesSearch(naam, query)) return;
+          
+          const option = document.createElement('div');
+          option.className = 'searchable-picker-option';
+          option.textContent = naam;
+          option.dataset.index = index;
+          option.dataset.value = naam;
+          
+          if (selectedSet.has(naam)) {
+            option.classList.add('selected');
+          }
+          
+          option.addEventListener('click', () => {
+            if (selectedSet.has(naam)) {
+              selectedSet.delete(naam);
+            } else {
+              selectedSet.add(naam);
+            }
+            renderTagsCallback();
+            renderOptions(input.value);
+          });
+          
+          dropdown.appendChild(option);
+          visibleOptions.push(option);
+        });
+        
+        if (visibleOptions.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'searchable-picker-empty';
+          empty.textContent = query ? 'Geen resultaten' : 'Geen namen beschikbaar';
+          dropdown.appendChild(empty);
+        }
+        
+        focusedIndex = -1;
+      }
+      
+      function updateFocus(newIndex) {
+        const options = dropdown.querySelectorAll('.searchable-picker-option:not(.hidden)');
+        if (options.length === 0) return;
+        
+        options.forEach((opt) => opt.classList.remove('focused'));
+        
+        if (newIndex >= 0 && newIndex < options.length) {
+          focusedIndex = newIndex;
+          options[newIndex].classList.add('focused');
+          options[newIndex].scrollIntoView({ block: 'nearest' });
+        } else {
+          focusedIndex = -1;
+        }
+      }
+      
+      input.addEventListener('focus', () => {
+        renderOptions(input.value);
+        dropdown.classList.add('open');
+      });
+      
+      input.addEventListener('input', () => {
+        renderOptions(input.value);
+        dropdown.classList.add('open');
+      });
+      
+      input.addEventListener('keydown', (e) => {
+        const options = dropdown.querySelectorAll('.searchable-picker-option:not(.hidden)');
+        
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (!dropdown.classList.contains('open')) {
+            dropdown.classList.add('open');
+            renderOptions(input.value);
+          }
+          updateFocus(Math.min(focusedIndex + 1, options.length - 1));
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          updateFocus(Math.max(focusedIndex - 1, 0));
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          if (focusedIndex >= 0 && focusedIndex < options.length) {
+            options[focusedIndex].click();
+          }
+        } else if (e.key === 'Escape') {
+          dropdown.classList.remove('open');
+          input.blur();
+        }
+      });
+      
+      document.addEventListener('click', (e) => {
+        if (!wrapper.contains(e.target)) {
+          dropdown.classList.remove('open');
+        }
+      });
+      
+      wrapper.appendChild(input);
+      wrapper.appendChild(dropdown);
+      
+      container.innerHTML = '';
+      container.appendChild(wrapper);
+      
+      return {
+        refresh: () => renderOptions(input.value),
+        updateNames: (newNames) => {
+          sortedNames.length = 0;
+          sortedNames.push(...sortNamesByFirstName(newNames));
+          renderOptions(input.value);
+        }
+      };
+    }
+
     function fillSelect(selectEl, items) {
       selectEl.innerHTML = '';
-      items.forEach((naam) => {
+      const sorted = sortNamesByFirstName(items);
+      sorted.forEach((naam) => {
         const opt = document.createElement('option');
         opt.value = naam;
         opt.textContent = naam;
@@ -709,7 +867,7 @@
 
     function renderTags(container, selectedSet, type) {
       container.innerHTML = '';
-      [...selectedSet].sort().forEach((naam) => {
+      sortNamesByFirstName([...selectedSet]).forEach((naam) => {
         const tag = document.createElement('span');
         tag.className = 'tag';
         const btn = document.createElement('button');
@@ -748,7 +906,7 @@
       const container = row.querySelector('.opvolging-team-tags');
       if (!container) return;
       container.innerHTML = '';
-      [...row._team].sort().forEach((naam) => {
+      sortNamesByFirstName([...row._team]).forEach((naam) => {
         const tag = document.createElement('span');
         tag.className = 'tag';
         const btn = document.createElement('button');
@@ -783,14 +941,13 @@
             <input type="date" id="opvolgingDatum${id}" class="opvolging-datum" value="${datum}">
           </div>
           <div>
-            <label for="opvolgingTeam${id}">Teamleden</label>
-            <select id="opvolgingTeam${id}" class="opvolging-team-select" multiple size="5"></select>
-            <div class="btn-row no-print">
-              <button type="button" class="btn-secondary btn-small add-opvolging-team">Toevoegen</button>
+            <label for="opvolgingTeamPicker${id}">Teamleden</label>
+            <div id="opvolgingTeamPickerContainer${id}" class="opvolging-team-picker-container"></div>
+            <div class="btn-row no-print" style="margin-top:0.75rem">
               <button type="button" class="btn-ghost btn-small clear-opvolging-team">Alles wissen</button>
             </div>
             <div class="selected-tags opvolging-team-tags"></div>
-            <p class="hint">Ctrl/Cmd + klik voor meerdere, of gebruik Toevoegen.</p>
+            <p class="hint">Typ om te zoeken, klik om te selecteren.</p>
           </div>
         </div>
         <div>
@@ -801,7 +958,15 @@
       `;
       document.getElementById('opvolgingList').appendChild(row);
       row.querySelector('.opvolging-notities').value = notities;
-      fillSelect(row.querySelector('.opvolging-team-select'), state.team);
+      
+      const pickerContainer = row.querySelector(`#opvolgingTeamPickerContainer${id}`);
+      row._teamPicker = createSearchablePicker(
+        pickerContainer,
+        state.team,
+        row._team,
+        () => renderTeamTags(row)
+      );
+      
       renderTeamTags(row);
       const zone = row.querySelector('[data-file-zone="opvolging"]');
       if (window.O2Files) {
@@ -814,7 +979,7 @@
     function getOpvolgingen() {
       return [...document.querySelectorAll('.opvolging-row')].map((row, index) => {
         const datum = row.querySelector('.opvolging-datum').value;
-        const teamleden = [...(row._team || [])].sort();
+        const teamleden = sortNamesByFirstName([...(row._team || [])]);
         const teamlid = teamleden.join(', ');
         const notities = row.querySelector('.opvolging-notities').value.trim();
         const bijlagenZone = row.querySelector('[data-file-zone="opvolging"]');
@@ -974,9 +1139,17 @@
     }
 
     function applyLijstenToForm() {
-      fillSelect(document.getElementById('leerlingSelect'), state.leerlingen);
-      fillSelect(document.getElementById('personeelSelect'), state.personeel);
-      document.querySelectorAll('.opvolging-teamlid').forEach(fillTeamSelect);
+      if (state.leerlingPicker) {
+        state.leerlingPicker.updateNames(state.leerlingen);
+      }
+      if (state.personeelPicker) {
+        state.personeelPicker.updateNames(state.personeel);
+      }
+      document.querySelectorAll('.opvolging-row').forEach((row) => {
+        if (row._teamPicker) {
+          row._teamPicker.updateNames(state.team);
+        }
+      });
     }
 
     function renderNameTable(tbody, names, listKey) {
@@ -989,7 +1162,8 @@
         tbody.appendChild(tr);
         return;
       }
-      list.forEach((naam, idx) => {
+      const sorted = sortNamesByFirstName(list);
+      sorted.forEach((naam, idx) => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td>${idx + 1}</td>
@@ -1125,7 +1299,7 @@
     }
 
     function lijstOf(set) {
-      return set.size ? [...set].sort().join(', ') : 'Geen geselecteerd';
+      return set.size ? sortNamesByFirstName([...set]).join(', ') : 'Geen geselecteerd';
     }
 
     function incidentTypes() {
@@ -1147,8 +1321,8 @@
         beschrijvingBijlagen: window.O2Files && beschrijvingZone
           ? window.O2Files.getZoneFiles(beschrijvingZone)
           : [],
-        leerlingen: [...state.geselecteerdeLeerlingen].sort(),
-        personeel: [...state.geselecteerdePersoneel].sort(),
+        leerlingen: sortNamesByFirstName([...state.geselecteerdeLeerlingen]),
+        personeel: sortNamesByFirstName([...state.geselecteerdePersoneel]),
         opvolgingen: getOpvolgingen(),
         andereData: document.getElementById('andereData').value.trim()
       };
@@ -1398,6 +1572,8 @@
       (incident.personeel || []).forEach((naam) => state.geselecteerdePersoneel.add(naam));
       renderTags(document.getElementById('leerlingTags'), state.geselecteerdeLeerlingen, 'leerling');
       renderTags(document.getElementById('personeelTags'), state.geselecteerdePersoneel, 'personeel');
+      if (state.leerlingPicker) state.leerlingPicker.refresh();
+      if (state.personeelPicker) state.personeelPicker.refresh();
       if (window.O2Files) {
         window.O2Files.setZoneFiles(
           document.getElementById('beschrijvingBijlagen'),
@@ -1691,23 +1867,6 @@ Verslag gegenereerd op ${new Date().toLocaleString('nl-BE')}`;
     const yyyy = today.getFullYear();
     document.getElementById('headerDate').textContent = `${dd}/${mm}/${yyyy}`;
 
-    document.getElementById('addLeerling').addEventListener('click', () => {
-      addFromSelect(
-        document.getElementById('leerlingSelect'),
-        state.geselecteerdeLeerlingen,
-        document.getElementById('leerlingTags'),
-        'leerling'
-      );
-    });
-
-    document.getElementById('addPersoneel').addEventListener('click', () => {
-      addFromSelect(
-        document.getElementById('personeelSelect'),
-        state.geselecteerdePersoneel,
-        document.getElementById('personeelTags'),
-        'personeel'
-      );
-    });
 
     document.getElementById('addOpvolging').addEventListener('click', () => {
       addOpvolgingRow();
@@ -1720,14 +1879,12 @@ Verslag gegenereerd op ${new Date().toLocaleString('nl-BE')}`;
         row.remove();
         return;
       }
-      if (e.target.closest('.add-opvolging-team')) {
-        [...row.querySelector('.opvolging-team-select').selectedOptions].forEach((opt) => row._team.add(opt.value));
-        renderTeamTags(row);
-        return;
-      }
       if (e.target.closest('.clear-opvolging-team')) {
         row._team.clear();
         renderTeamTags(row);
+        if (row._teamPicker) {
+          row._teamPicker.refresh();
+        }
       }
     });
 
@@ -1905,6 +2062,8 @@ Verslag gegenereerd op ${new Date().toLocaleString('nl-BE')}`;
       state.geselecteerdePersoneel.clear();
       renderTags(document.getElementById('leerlingTags'), state.geselecteerdeLeerlingen, 'leerling');
       renderTags(document.getElementById('personeelTags'), state.geselecteerdePersoneel, 'personeel');
+      if (state.leerlingPicker) state.leerlingPicker.refresh();
+      if (state.personeelPicker) state.personeelPicker.refresh();
       clearOpvolgingen();
       addOpvolgingRow();
       setDateFieldValue(document.getElementById('datumIncident'), '');
@@ -1946,6 +2105,20 @@ Verslag gegenereerd op ${new Date().toLocaleString('nl-BE')}`;
       enhanceDateField(document.getElementById('datumIncident'));
       return loadLijsten();
     }).then(() => {
+      state.leerlingPicker = createSearchablePicker(
+        document.getElementById('leerlingPickerContainer'),
+        state.leerlingen,
+        state.geselecteerdeLeerlingen,
+        () => renderTags(document.getElementById('leerlingTags'), state.geselecteerdeLeerlingen, 'leerling')
+      );
+      
+      state.personeelPicker = createSearchablePicker(
+        document.getElementById('personeelPickerContainer'),
+        state.personeel,
+        state.geselecteerdePersoneel,
+        () => renderTags(document.getElementById('personeelTags'), state.geselecteerdePersoneel, 'personeel')
+      );
+      
       addOpvolgingRow();
       renderHome();
       applyAdminUi();
