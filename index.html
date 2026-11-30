@@ -149,6 +149,13 @@
             </div>
 
             <div class="field-block">
+              <label class="check-pill" style="display: inline-flex; margin-top: 0.5rem;">
+                <input type="checkbox" id="preventiedossier" name="preventiedossier">
+                Mag opgenomen worden in het preventiedossier
+              </label>
+            </div>
+
+            <div class="field-block">
               <label for="beschrijving">Beschrijving situatie</label>
               <textarea id="beschrijving" name="beschrijving" placeholder="Beschrijf de situatie zo volledig mogelijk…"></textarea>
               <div id="beschrijvingBijlagen" data-file-zone="beschrijving"></div>
@@ -1317,6 +1324,7 @@
         datumIncident: document.getElementById('datumIncident').value,
         verbaleAgressie: document.getElementById('verbaleAgressie').checked,
         fysiekeAgressie: document.getElementById('fysiekeAgressie').checked,
+        preventiedossier: document.getElementById('preventiedossier').checked,
         beschrijving: document.getElementById('beschrijving').value.trim(),
         beschrijvingBijlagen: window.O2Files && beschrijvingZone
           ? window.O2Files.getZoneFiles(beschrijvingZone)
@@ -1566,6 +1574,7 @@
       setDateFieldValue(document.getElementById('datumIncident'), incident.datumIncident || '');
       document.getElementById('verbaleAgressie').checked = !!incident.verbaleAgressie;
       document.getElementById('fysiekeAgressie').checked = !!incident.fysiekeAgressie;
+      document.getElementById('preventiedossier').checked = !!incident.preventiedossier;
       document.getElementById('beschrijving').value = incident.beschrijving || '';
       document.getElementById('andereData').value = incident.andereData || '';
       (incident.leerlingen || []).forEach((naam) => state.geselecteerdeLeerlingen.add(naam));
@@ -1705,6 +1714,7 @@
       return `
         <dl class="detail-grid">
           <div><dt>Type</dt><dd>${escapeHtml(types.join(' en/of ') || 'Niet gespecificeerd')}</dd></div>
+          <div><dt>Preventiedossier</dt><dd>${inc.preventiedossier ? 'Mag opgenomen worden' : 'Niet opnemen'}</dd></div>
           <div><dt>Leerlingen</dt><dd>${escapeHtml((inc.leerlingen || []).join(', ') || '—')}</dd></div>
           <div><dt>Personeel</dt><dd>${escapeHtml((inc.personeel || []).join(', ') || '—')}</dd></div>
         </dl>
@@ -1818,6 +1828,9 @@ ${formatDate(document.getElementById('datumIncident').value)}
 
 TYPE INCIDENT
 ${incidentTypes()}
+
+PREVENTIEDOSSIER
+${document.getElementById('preventiedossier').checked ? 'Mag opgenomen worden in het preventiedossier' : 'Niet opnemen in preventiedossier'}
 
 BESCHRIJVING SITUATIE
 ${document.getElementById('beschrijving').value.trim() || '—'}

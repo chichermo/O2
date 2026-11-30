@@ -1016,6 +1016,13 @@
             </div>
 
             <div class="field-block">
+              <label class="check-pill" style="display: inline-flex; margin-top: 0.5rem;">
+                <input type="checkbox" id="preventiedossier" name="preventiedossier">
+                Mag opgenomen worden in het preventiedossier
+              </label>
+            </div>
+
+            <div class="field-block">
               <label for="beschrijving">Beschrijving situatie</label>
               <textarea id="beschrijving" name="beschrijving" placeholder="Beschrijf de situatie zo volledig mogelijk…"></textarea>
               <div id="beschrijvingBijlagen" data-file-zone="beschrijving"></div>
@@ -1776,6 +1783,7 @@
         datumIncident: document.getElementById('datumIncident').value,
         verbaleAgressie: document.getElementById('verbaleAgressie').checked,
         fysiekeAgressie: document.getElementById('fysiekeAgressie').checked,
+        preventiedossier: document.getElementById('preventiedossier').checked,
         beschrijving: document.getElementById('beschrijving').value.trim(),
         beschrijvingBijlagen: window.O2Files && beschrijvingZone
           ? window.O2Files.getZoneFiles(beschrijvingZone)
@@ -2046,6 +2054,9 @@ ${formatDate(document.getElementById('datumIncident').value)}
 
 TYPE INCIDENT
 ${incidentTypes()}
+
+PREVENTIEDOSSIER
+${document.getElementById('preventiedossier').checked ? 'Mag opgenomen worden in het preventiedossier' : 'Niet opnemen in preventiedossier'}
 
 BESCHRIJVING SITUATIE
 ${document.getElementById('beschrijving').value.trim() || '—'}
