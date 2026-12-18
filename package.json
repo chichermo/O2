@@ -1,0 +1,24 @@
+{
+  "name": "o2",
+  "version": "1.0.0",
+  "description": "O2 incident app — static site + Vercel serverless API",
+  "private": true,
+  "scripts": {
+    "test": "node scripts/check-api-auth.js",
+    "check": "node scripts/check-api-auth.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chichermo/O2.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/chichermo/O2/issues"
+  },
+  "homepage": "https://github.com/chichermo/O2#readme",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1"
+  }
+}

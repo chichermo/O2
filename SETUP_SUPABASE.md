@@ -1,32 +1,32 @@
-# O2 + Supabase (proyecto compartido Chill Outs)
+# O2 + Supabase (project gedeeld met Chill Outs)
 
-## 1. Tablas
+## 1. Tabellen / storage
 
-En el SQL Editor del proyecto **Chill Outs**, ejecuta:
+Alleen ter referentie — **voer geen SQL uit vanuit deze app-wijziging**.
 
-[`supabase/shared_element_project.sql`](./supabase/shared_element_project.sql)
+Zie [`supabase/shared_element_project.sql`](./supabase/shared_element_project.sql) en
+[`supabase/migration_o2_attachments.sql`](./supabase/migration_o2_attachments.sql).
 
-(Si ya lo corriste para Detentions, la tabla `o2_incidenten` ya existe.)
+## 2. Vercel environment variables (vereist voor remote)
 
-## 2. Config local / Vercel
+In het **O2** Vercel-project → Settings → Environment Variables:
 
-```bash
-copy config.example.js config.js
-```
+| Name | Notes |
+|------|--------|
+| `SUPABASE_URL` | `https://etwyxdbkagbihadvfesq.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | service_role key (server-only, nooit in de browser) |
+| `PORTAL_SSO_SECRET` | Zelfde secret als chillouts Element portal SSO |
 
-Edita `config.js` y pega la **anon key** de Chill Outs (Settings → API), la misma que usa la app Chill Outs.
+Zonder deze vars vallen incidents/lijsten/bijlagen terug op `localStorage` tot de API `503` geeft.
 
-Para Vercel (sitio estático): sube `config.js` al deploy **o** genera el archivo en el build. No hace falta service role.
+## 3. Portal login
 
-## 3. Bijlagen (optioneel)
+`portal-entry.html?token=…` stuurt het korte portal-token naar `POST /api/auth/session`.
+De server verifieert HMAC met `PORTAL_SSO_SECRET` (geen SSO-secret in de browser),
+zet de UI-sessie en geeft een 12u API-sessie (Bearer + HttpOnly cookie).
 
-Voer in Supabase SQL Editor ook uit:
+## 4. Gedrag
 
-[`supabase/migration_o2_attachments.sql`](./supabase/migration_o2_attachments.sql)
-
-Dit voegt storage voor bestanden toe bij **beschrijving situatie** en **teamopvolging**.
-
-## 4. Comportamiento
-
-- Con `config.js` válido → los verslagen se guardan en `o2_incidenten` (visibles para los ~5 usuarios).
-- Sin config → fallback a `localStorage` del navegador (como antes).
+- Met portal-sessie + env vars → data via `/api/incidents`, `/api/lijsten`, `/api/attachments/*` (service role, RLS-bypass).
+- Zonder sessie of zonder env → fallback `localStorage` (zoals vroeger zonder config).
+- Browser bevat **geen** anon key en **geen** portal SSO-secret.

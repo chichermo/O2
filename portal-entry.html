@@ -22,7 +22,6 @@
 </head>
 <body>
   <p id="msg">Sessie overnemen…</p>
-  <script src="config.js"></script>
   <script src="js/o2-auth.js"></script>
   <script>
     (async function () {
@@ -30,6 +29,7 @@
       const params = new URLSearchParams(location.search);
       const token = params.get('token') || '';
       const user = params.get('user') || '';
+      // Server-only verify: POST /api/auth/session (PORTAL_SSO_SECRET)
       const session = await window.O2Auth.acceptPortalToken(token, user);
       if (!session) {
         msg.innerHTML =
