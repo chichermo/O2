@@ -7,11 +7,10 @@ const {
   SESSION_TTL_SECONDS,
 } = require('../../lib/auth');
 const { json, readJsonBody, handleOptions, setCors } = require('../../lib/http');
-const { supabaseConfigured } = require('../../lib/supabase');
 
 /**
  * Exchange a short-lived Element portal SSO token for a 12h O2 API session token.
- * Portal-entry keeps verifying client-side for UI; this mints the server session.
+ * Verification is server-only (PORTAL_SSO_SECRET). Browser must not know the secret.
  */
 module.exports = async function handler(req, res) {
   if (handleOptions(req, res)) return;
@@ -20,18 +19,15 @@ module.exports = async function handler(req, res) {
     return json(res, 405, { success: false, error: 'Method not allowed' });
   }
 
-  if (!supabaseConfigured()) {
-    return json(res, 503, {
-      success: false,
-      error: 'Server database niet geconfigureerd (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY)',
-    });
-  }
-
   let body;
   try {
     body = await readJsonBody(req);
   } catch {
     return json(res, 400, { success: false, error: 'Ongeldige JSON' });
+  }
+
+  if (!body.token) {
+    return json(res, 400, { success: false, error: 'Token ontbreekt' });
   }
 
   const payload = verifyPortalToken(body.token);

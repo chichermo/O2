@@ -21,12 +21,12 @@ Zonder deze vars vallen incidents/lijsten/bijlagen terug op `localStorage` tot d
 
 ## 3. Portal login
 
-`portal-entry.html?token=…` blijft werken zoals nu: client verifieert het korte
-portal-token, schrijft de UI-sessie, en wisselt het token om via `POST /api/auth/session`
-voor een 12u API-sessie (Bearer + HttpOnly cookie).
+`portal-entry.html?token=…` stuurt het korte portal-token naar `POST /api/auth/session`.
+De server verifieert HMAC met `PORTAL_SSO_SECRET` (geen SSO-secret in de browser),
+zet de UI-sessie en geeft een 12u API-sessie (Bearer + HttpOnly cookie).
 
 ## 4. Gedrag
 
 - Met portal-sessie + env vars → data via `/api/incidents`, `/api/lijsten`, `/api/attachments/*` (service role, RLS-bypass).
 - Zonder sessie of zonder env → fallback `localStorage` (zoals vroeger zonder config).
-- Browser gebruikt de anon key **niet** meer voor DB/storage.
+- Browser bevat **geen** anon key en **geen** portal SSO-secret.

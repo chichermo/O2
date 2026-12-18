@@ -380,8 +380,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script>
-    // Optionele portal/SSO overrides via config.js; DB loopt via /api/*
-    window.__O2_SUPABASE__ = window.__O2_SUPABASE__ || { url: '', anonKey: '' };
+    // Optionele lege config; DB/auth lopen via /api/* (geen anon key / SSO-secret)
+    window.__O2_SUPABASE__ = window.__O2_SUPABASE__ || {};
   </script>
   <script src="config.js"></script>
   <script src="js/o2-auth.js"></script>
