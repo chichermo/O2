@@ -30,6 +30,7 @@
       const params = new URLSearchParams(location.search);
       const token = params.get('token') || '';
       const user = params.get('user') || '';
+      // acceptPortalToken: UI-sessie + API-sessie (/api/auth/session cookie + Bearer)
       const session = await window.O2Auth.acceptPortalToken(token, user);
       if (!session) {
         msg.innerHTML =

@@ -1,55 +1,17 @@
 /**
- * Persistencia O2: Supabase (o2_incidenten) con fallback a localStorage.
+ * Persistencia O2: server API (/api/incidents, /api/lijsten) met fallback naar localStorage.
+ * Geen directe Supabase anon-client meer in de browser.
  */
 (function () {
   const LOCAL_KEY = 'o2_incidenten';
-  const LIJSTEN_SETTINGS_KEY = 'o2_lijsten';
-  let client = null;
   let cache = null;
+  let remoteReady = false;
 
-  function getClient() {
-    if (client) return client;
-    const cfg = window.__O2_SUPABASE__ || {};
-    if (!cfg.url || !cfg.anonKey || cfg.anonKey.indexOf('PEGA_AQUI') === 0) return null;
-    if (!window.supabase || typeof window.supabase.createClient !== 'function') return null;
-    client = window.supabase.createClient(cfg.url, cfg.anonKey);
-    return client;
-  }
-
-  function rowToIncident(row) {
-    return {
-      id: row.id,
-      opgeslagenOp: row.opgeslagen_op,
-      datumIncident: row.datum_incident || '',
-      verbaleAgressie: !!row.verbale_agressie,
-      fysiekeAgressie: !!row.fysieke_agressie,
-      beschrijving: row.beschrijving || '',
-      leerlingen: Array.isArray(row.leerlingen) ? row.leerlingen : [],
-      personeel: Array.isArray(row.personeel) ? row.personeel : [],
-      opvolgingen: Array.isArray(row.opvolgingen) ? row.opvolgingen : [],
-      andereData: row.andere_data || '',
-      beschrijvingBijlagen: Array.isArray(row.beschrijving_bijlagen)
-        ? row.beschrijving_bijlagen
-        : Array.isArray(row.beschrijvingBijlagen)
-          ? row.beschrijvingBijlagen
-          : []
-    };
-  }
-
-  function incidentToRow(incident) {
-    return {
-      id: incident.id,
-      datum_incident: incident.datumIncident || null,
-      verbale_agressie: !!incident.verbaleAgressie,
-      fysieke_agressie: !!incident.fysiekeAgressie,
-      beschrijving: incident.beschrijving || '',
-      leerlingen: incident.leerlingen || [],
-      personeel: incident.personeel || [],
-      opvolgingen: incident.opvolgingen || [],
-      andere_data: incident.andereData || '',
-      beschrijving_bijlagen: incident.beschrijvingBijlagen || [],
-      opgeslagen_op: incident.opgeslagenOp || new Date().toISOString()
-    };
+  function apiFetch(url, init) {
+    if (window.O2Auth && typeof window.O2Auth.apiFetch === 'function') {
+      return window.O2Auth.apiFetch(url, init);
+    }
+    return fetch(url, { ...init, credentials: 'same-origin', cache: 'no-store' });
   }
 
   function readLocal() {
@@ -61,17 +23,28 @@
   }
 
   async function loadAll() {
-    const sb = getClient();
-    if (!sb) return readLocal();
-    const { data, error } = await sb
-      .from('o2_incidenten')
-      .select('*')
-      .order('opgeslagen_op', { ascending: true });
-    if (error) {
-      console.error('O2 Supabase load:', error);
+    try {
+      const res = await apiFetch('/api/incidents');
+      if (res.status === 401 || res.status === 503) {
+        remoteReady = false;
+        if (res.status === 503) {
+          console.warn('O2 API niet geconfigureerd (env vars); lokale modus.');
+        }
+        return readLocal();
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error('O2 API load:', data.error || res.status);
+        remoteReady = false;
+        return readLocal();
+      }
+      remoteReady = true;
+      return Array.isArray(data.incidents) ? data.incidents : [];
+    } catch (err) {
+      console.error('O2 API load:', err);
+      remoteReady = false;
       return readLocal();
     }
-    return (data || []).map(rowToIncident);
   }
 
   window.O2DB = {
@@ -79,14 +52,14 @@
       cache = await loadAll();
       return {
         count: cache.length,
-        mode: getClient() ? 'supabase' : 'local'
+        mode: remoteReady ? 'supabase' : 'local',
       };
     },
     getAll() {
       return cache || [];
     },
     isRemote() {
-      return !!getClient();
+      return remoteReady;
     },
     async reload() {
       cache = await loadAll();
@@ -98,96 +71,112 @@
       const updated = index >= 0;
       if (updated) cache[index] = incident;
       else cache.push(incident);
-      const sb = getClient();
-      if (!sb) {
-        localStorage.setItem(LOCAL_KEY, JSON.stringify(cache));
-        return { mode: 'local', updated };
+
+      try {
+        const res = await apiFetch('/api/incidents', {
+          method: 'POST',
+          body: JSON.stringify({ incident, updated }),
+        });
+        if (res.status === 401 || res.status === 503) {
+          remoteReady = false;
+          localStorage.setItem(LOCAL_KEY, JSON.stringify(cache));
+          return { mode: 'local', updated };
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          console.error('O2 API save:', data.error || res.status);
+          localStorage.setItem(LOCAL_KEY, JSON.stringify(cache));
+          throw new Error(data.error || 'Opslaan mislukt');
+        }
+        remoteReady = true;
+        if (data.incident) {
+          if (updated) cache[index] = data.incident;
+          else cache[cache.length - 1] = data.incident;
+        }
+        return { mode: 'supabase', updated };
+      } catch (err) {
+        if (err && err.message && !/Opslaan|API/.test(String(err.message))) {
+          // network
+          localStorage.setItem(LOCAL_KEY, JSON.stringify(cache));
+          remoteReady = false;
+          return { mode: 'local', updated };
+        }
+        throw err;
       }
-      const row = incidentToRow(incident);
-      const write = (payload) => (
-        updated
-          ? sb.from('o2_incidenten').update(payload).eq('id', incident.id)
-          : sb.from('o2_incidenten').insert(payload)
-      );
-      let { error } = await write(row);
-      if (error && /beschrijving_bijlagen/i.test(error.message || '')) {
-        const withoutAttachments = { ...row };
-        delete withoutAttachments.beschrijving_bijlagen;
-        ({ error } = await write(withoutAttachments));
-      }
-      if (error) {
-        console.error('O2 Supabase save:', error);
-        localStorage.setItem(LOCAL_KEY, JSON.stringify(cache));
-        throw error;
-      }
-      return { mode: 'supabase', updated };
     },
     async remove(id) {
       if (!cache) cache = [];
       cache = cache.filter((item) => item.id !== id);
-      const sb = getClient();
-      if (!sb) {
+
+      const res = await apiFetch('/api/incidents/' + encodeURIComponent(id), {
+        method: 'DELETE',
+      });
+      if (res.status === 401 || res.status === 503) {
+        remoteReady = false;
         localStorage.setItem(LOCAL_KEY, JSON.stringify(cache));
         return { mode: 'local' };
       }
-      const { error } = await sb.from('o2_incidenten').delete().eq('id', id);
-      if (error) {
-        console.error('O2 Supabase delete:', error);
-        throw error;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error('O2 API delete:', data.error || res.status);
+        throw new Error(data.error || 'Verwijderen mislukt');
       }
+      remoteReady = true;
       return { mode: 'supabase' };
     },
     async clear() {
       cache = [];
       localStorage.removeItem(LOCAL_KEY);
-      const sb = getClient();
-      if (!sb) return { mode: 'local' };
-      const { error } = await sb.from('o2_incidenten').delete().neq('id', '');
-      if (error) throw error;
+
+      const res = await apiFetch('/api/incidents', { method: 'DELETE' });
+      if (res.status === 401 || res.status === 503) {
+        remoteReady = false;
+        return { mode: 'local' };
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Wissen mislukt');
+      }
+      remoteReady = true;
       return { mode: 'supabase' };
     },
-    /** Gedeelde naamlijsten (leerlingen / personeel / team) via app_settings. */
+    /** Gedeelde naamlijsten (leerlingen / personeel / team) via API → app_settings. */
     async loadLijsten() {
-      const sb = getClient();
-      if (!sb) return null;
-      const { data, error } = await sb
-        .from('app_settings')
-        .select('value')
-        .eq('key', LIJSTEN_SETTINGS_KEY)
-        .maybeSingle();
-      if (error) {
-        console.error('O2 lijsten load:', error);
+      try {
+        const res = await apiFetch('/api/lijsten');
+        if (!res.ok) {
+          if (res.status !== 401 && res.status !== 503) {
+            const data = await res.json().catch(() => ({}));
+            console.error('O2 lijsten load:', data.error || res.status);
+          }
+          return null;
+        }
+        const data = await res.json();
+        return data.lijsten || null;
+      } catch (err) {
+        console.error('O2 lijsten load:', err);
         return null;
       }
-      const value = data?.value;
-      if (!value || typeof value !== 'object') return null;
-      return {
-        leerlingen: Array.isArray(value.leerlingen) ? value.leerlingen : [],
-        personeel: Array.isArray(value.personeel) ? value.personeel : [],
-        team: Array.isArray(value.team) ? value.team : []
-      };
     },
     async saveLijsten(lijsten) {
       const payload = {
         leerlingen: Array.isArray(lijsten?.leerlingen) ? lijsten.leerlingen : [],
         personeel: Array.isArray(lijsten?.personeel) ? lijsten.personeel : [],
-        team: Array.isArray(lijsten?.team) ? lijsten.team : []
+        team: Array.isArray(lijsten?.team) ? lijsten.team : [],
       };
-      const sb = getClient();
-      if (!sb) return { mode: 'local', lijsten: payload };
-      const { error } = await sb.from('app_settings').upsert(
-        {
-          key: LIJSTEN_SETTINGS_KEY,
-          value: payload,
-          updated_at: new Date().toISOString()
-        },
-        { onConflict: 'key' }
-      );
-      if (error) {
-        console.error('O2 lijsten save:', error);
-        throw error;
+      const res = await apiFetch('/api/lijsten', {
+        method: 'PUT',
+        body: JSON.stringify({ lijsten: payload }),
+      });
+      if (res.status === 401 || res.status === 503) {
+        return { mode: 'local', lijsten: payload };
       }
-      return { mode: 'supabase', lijsten: payload };
-    }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error('O2 lijsten save:', data.error || res.status);
+        throw new Error(data.error || 'Lijsten opslaan mislukt');
+      }
+      return { mode: 'supabase', lijsten: data.lijsten || payload };
+    },
   };
 })();

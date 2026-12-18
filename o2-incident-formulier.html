@@ -1148,12 +1148,12 @@
     </main>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
-    // Defaults; config.js (optional) overschrijft met echte Chill Outs credentials
+    // Optionele portal/SSO overrides via config.js; DB loopt via /api/*
     window.__O2_SUPABASE__ = window.__O2_SUPABASE__ || { url: '', anonKey: '' };
   </script>
   <script src="config.js"></script>
+  <script src="js/o2-auth.js"></script>
   <script src="js/o2-db.js"></script>
   <script src="js/o2-files.js"></script>
   <script>

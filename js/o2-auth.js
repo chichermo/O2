@@ -1,9 +1,12 @@
 /**
  * Portal SSO-sessie voor O2 (Element → O2).
  * Lijsten & bulk alleen voor Chillouts-role "admin".
+ * API-sessie: na portal-token → /api/auth/session (Bearer + HttpOnly cookie).
  */
 (function () {
   const SESSION_KEY = 'o2_portal_session';
+  const API_TOKEN_KEY = 'o2_api_session_token';
+  /** HMAC-secret voor Element portal SSO-token (zelfde fallback als chillouts). */
   const FALLBACK_SECRET = 'element-portal-sso-v1-school-internal';
 
   function getSecret() {
@@ -57,9 +60,17 @@
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
   }
 
+  function writeApiToken(token) {
+    if (!token) return;
+    localStorage.setItem(API_TOKEN_KEY, token);
+    sessionStorage.setItem(API_TOKEN_KEY, token);
+  }
+
   function clearSession() {
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(API_TOKEN_KEY);
+    sessionStorage.removeItem(API_TOKEN_KEY);
   }
 
   function readSession() {
@@ -82,6 +93,13 @@
     }
   }
 
+  function getApiToken() {
+    if (!readSession()) return '';
+    return (
+      sessionStorage.getItem(API_TOKEN_KEY) || localStorage.getItem(API_TOKEN_KEY) || ''
+    );
+  }
+
   function isAdmin() {
     const s = readSession();
     return !!(s && String(s.role).toLowerCase() === 'admin');
@@ -91,14 +109,59 @@
     return readSession()?.username || '';
   }
 
+  /**
+   * Wissel kort portal-SSO-token in voor API-sessie (cookie + Bearer-token).
+   * Faalt soft: UI-sessie blijft; remote API heeft dan geen token.
+   */
+  async function exchangePortalToken(token, fallbackUser) {
+    try {
+      const res = await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ token, user: fallbackUser || '' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.sessionToken) {
+        console.warn('O2 API session exchange:', data.error || res.status);
+        return null;
+      }
+      writeApiToken(data.sessionToken);
+      return data;
+    } catch (err) {
+      console.warn('O2 API session exchange failed:', err);
+      return null;
+    }
+  }
+
+  async function apiFetch(url, init) {
+    const headers = new Headers((init && init.headers) || {});
+    const token = getApiToken();
+    if (token) headers.set('Authorization', 'Bearer ' + token);
+    if (init && init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    return fetch(url, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  }
+
   window.O2Auth = {
     SESSION_KEY,
+    API_TOKEN_KEY,
     verifyToken,
     readSession,
     writeSession,
+    writeApiToken,
     clearSession,
+    getApiToken,
     isAdmin,
     getUsername,
+    exchangePortalToken,
+    apiFetch,
     async acceptPortalToken(token, fallbackUser) {
       const payload = await verifyToken(token);
       if (!payload) return null;
@@ -109,6 +172,7 @@
         at: new Date().toISOString(),
       };
       writeSession(session);
+      await exchangePortalToken(token, fallbackUser);
       return session;
     },
   };

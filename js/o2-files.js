@@ -1,18 +1,16 @@
 /**
- * O2 bijlagen: upload bij beschrijving situatie en teamopvolging.
- * Supabase Storage + metadata; zonder config: base64 in localStorage/incident-JSON.
+ * O2 bijlagen: upload via server signed URL + metadata API.
+ * Zonder API-sessie: base64 in localStorage/incident-JSON.
  */
 (function () {
-  const BUCKET = 'o2_attachments';
-  const TABLE = 'o2_attachments';
   const LOCAL_KEY = 'o2_bijlagen_pending';
   const MAX_BYTES = 10 * 1024 * 1024;
 
-  function getClient() {
-    const cfg = window.__O2_SUPABASE__ || {};
-    if (!cfg.url || !cfg.anonKey || cfg.anonKey.indexOf('PEGA_AQUI') === 0) return null;
-    if (!window.supabase || typeof window.supabase.createClient !== 'function') return null;
-    return window.supabase.createClient(cfg.url, cfg.anonKey);
+  function apiFetch(url, init) {
+    if (window.O2Auth && typeof window.O2Auth.apiFetch === 'function') {
+      return window.O2Auth.apiFetch(url, init);
+    }
+    return fetch(url, { ...init, credentials: 'same-origin', cache: 'no-store' });
   }
 
   function uid() {
@@ -32,10 +30,6 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
-  }
-
-  function sanitizeName(name) {
-    return String(name || 'bestand').replace(/[^\w.\-() ]+/g, '_').slice(0, 120);
   }
 
   function readFileAsDataUrl(file) {
@@ -187,7 +181,7 @@
       .join('\n');
   }
 
-  async function uploadOne(sb, incidentId, section, fileMeta, opvolgingNr) {
+  async function uploadOne(incidentId, section, fileMeta, opvolgingNr) {
     if (fileMeta.url || fileMeta.dataUrl) {
       return {
         id: fileMeta.id,
@@ -201,7 +195,19 @@
 
     if (!fileMeta.file && !fileMeta.dataUrl) return null;
 
-    if (!sb) {
+    const signRes = await apiFetch('/api/attachments/sign', {
+      method: 'POST',
+      body: JSON.stringify({
+        incidentId,
+        section,
+        fileId: fileMeta.id,
+        name: fileMeta.name,
+        mimeType: fileMeta.mimeType || '',
+        size: fileMeta.size,
+        opvolgingNr: opvolgingNr ?? null,
+      }),
+    });
+    if (signRes.status === 401 || signRes.status === 503) {
       const dataUrl = fileMeta.dataUrl || (await readFileAsDataUrl(fileMeta.file));
       return {
         id: fileMeta.id,
@@ -213,52 +219,56 @@
         storagePath: '',
       };
     }
-
-    const ext = (fileMeta.name.split('.').pop() || 'bin').toLowerCase();
-    const storagePath = `${incidentId}/${section}${opvolgingNr != null ? `-opv${opvolgingNr}` : ''}/${fileMeta.id}.${ext}`;
+    const signData = await signRes.json().catch(() => ({}));
+    if (!signRes.ok || !signData.signedUrl) {
+      throw new Error(signData.error || 'Upload-URL mislukt');
+    }
 
     const body = fileMeta.file;
-    const { error: uploadError } = await sb.storage.from(BUCKET).upload(storagePath, body, {
-      upsert: true,
-      contentType: fileMeta.mimeType || undefined,
+    const putHeaders = {};
+    if (fileMeta.mimeType) putHeaders['Content-Type'] = fileMeta.mimeType;
+    const putRes = await fetch(signData.signedUrl, {
+      method: 'PUT',
+      headers: putHeaders,
+      body,
     });
-    if (uploadError) throw uploadError;
+    if (!putRes.ok) {
+      const text = await putRes.text().catch(() => '');
+      throw new Error(text || 'Upload naar storage mislukt');
+    }
 
-    const { data: pub } = sb.storage.from(BUCKET).getPublicUrl(storagePath);
-    const url = pub.publicUrl;
-
-    const row = {
-      id: fileMeta.id,
-      incident_id: incidentId,
-      section,
-      opvolging_nr: opvolgingNr ?? null,
-      name: fileMeta.name,
-      url,
-      storage_path: storagePath,
-      size: fileMeta.size,
-      mime_type: fileMeta.mimeType || '',
-    };
-
-    const { error: insertError } = await sb.from(TABLE).insert(row);
-    if (insertError) console.warn('O2 attachment metadata:', insertError);
+    const completeRes = await apiFetch('/api/attachments/complete', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: fileMeta.id,
+        incidentId,
+        section,
+        opvolgingNr: opvolgingNr ?? null,
+        name: fileMeta.name,
+        storagePath: signData.storagePath,
+        size: fileMeta.size,
+        mimeType: fileMeta.mimeType || '',
+      }),
+    });
+    const completeData = await completeRes.json().catch(() => ({}));
+    if (completeData.file) return completeData.file;
 
     return {
       id: fileMeta.id,
       name: fileMeta.name,
       size: fileMeta.size,
       mimeType: fileMeta.mimeType || '',
-      url,
-      storagePath,
+      url: signData.fileUrl || '',
+      storagePath: signData.storagePath || '',
     };
   }
 
   async function prepareIncidentAttachments(incident) {
-    const sb = getClient();
     const beschrijvingRaw = incident.beschrijvingBijlagen || [];
     const beschrijvingBijlagen = [];
 
     for (const f of beschrijvingRaw) {
-      const uploaded = await uploadOne(sb, incident.id, 'beschrijving', f, null);
+      const uploaded = await uploadOne(incident.id, 'beschrijving', f, null);
       if (uploaded) beschrijvingBijlagen.push(uploaded);
     }
 
@@ -266,7 +276,7 @@
     for (const opv of incident.opvolgingen || []) {
       const bijlagen = [];
       for (const f of opv.bijlagen || []) {
-        const uploaded = await uploadOne(sb, incident.id, 'opvolging', f, opv.nr);
+        const uploaded = await uploadOne(incident.id, 'opvolging', f, opv.nr);
         if (uploaded) bijlagen.push(uploaded);
       }
       opvolgingen.push({ ...opv, bijlagen });
@@ -296,7 +306,7 @@
     formatSize,
     prepareIncidentAttachments,
     isRemote() {
-      return !!getClient();
+      return !!(window.O2DB && window.O2DB.isRemote && window.O2DB.isRemote());
     },
     clearLocalPending,
   };

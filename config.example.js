@@ -1,10 +1,12 @@
 /**
- * Copia este archivo como config.js y pega la anon key del proyecto Chill Outs.
- * (La anon key es pública por diseño; la protección real es RLS en Supabase.)
- *
- * Mismas credenciales que Chill Outs / Detentions tras la unificación.
+ * Optioneel: kopieer naar config.js.
+ * Remote data loopt via /api/* (service role op de server).
+ * Portal SSO-secret override alleen nodig als die afwijkt van de ingebouwde fallback
+ * (zelfde als chillouts PORTAL_SSO_SECRET).
  */
 window.__O2_SUPABASE__ = {
+  // Legacy fields (niet meer gebruikt voor DB-toegang in de browser):
   url: 'https://etwyxdbkagbihadvfesq.supabase.co',
-  anonKey: 'PEGA_AQUI_LA_ANON_KEY_DE_CHILL_OUTS'
+  anonKey: ''
+  // portalSsoSecret: '…' // optioneel; anders fallback / server PORTAL_SSO_SECRET
 };
